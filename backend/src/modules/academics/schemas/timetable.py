@@ -7,6 +7,17 @@ class GenerateTimetableRequest(BaseModel):
     term_id: uuid.UUID
     max_iterations: int = 1000
 
+class ManualTimetableAllocation(BaseModel):
+    day_of_week: int
+    period_number: int
+    subject_name: str
+
+class ManualTimetableRequest(BaseModel):
+    school_id: uuid.UUID
+    term_id: uuid.UUID
+    stream_id: uuid.UUID
+    allocations: List[ManualTimetableAllocation]
+
 class LessonAllocationSchema(BaseModel):
     subject_id: uuid.UUID
     subject_name: str

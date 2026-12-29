@@ -20,12 +20,22 @@ class Settings(BaseSettings):
 
     # ========== CORS ==========
     BACKEND_CORS_ORIGINS: List[AnyHttpUrl] = Field(default_factory=list)
+    ALLOWED_HOSTS: List[str] = Field(default_factory=list)
 
     @field_validator("BACKEND_CORS_ORIGINS", mode="before")
     @classmethod
     def assemble_cors_origins(cls, v: Union[str, List[str]]) -> Union[List[str], str]:
         if isinstance(v, str) and not v.startswith("["):
             return [i.strip() for i in v.split(",")]
+        if isinstance(v, (list, str)):
+            return v
+        raise ValueError(v)
+
+    @field_validator("ALLOWED_HOSTS", mode="before")
+    @classmethod
+    def assemble_allowed_hosts(cls, v: Union[str, List[str]]) -> Union[List[str], str]:
+        if isinstance(v, str) and not v.startswith("["):
+            return [host.strip() for host in v.split(",") if host.strip()]
         if isinstance(v, (list, str)):
             return v
         raise ValueError(v)

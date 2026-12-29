@@ -16,7 +16,7 @@ import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'ax
 
 // ─── Environment Configuration ──────────────────────────────────────────────────
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1';
 
 // ─── Token Management ──────────────────────────────────────────────────────────
 
@@ -84,6 +84,7 @@ export const tokenManager = {
 export const apiClient: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,
   timeout: 30000,
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
@@ -223,9 +224,21 @@ export function getErrorMessage(error: unknown): string {
  *   }
  */
 export interface APIResponse<T = any> {
-  data: T;
-  message: string;
-  status_code: number;
+  success?: boolean;
+  data?: T | null;
+  message?: string;
+  meta?: Record<string, unknown> | null;
+  status_code?: number;
+}
+
+function unwrapResponse<T>(body: unknown): T {
+  if (body && typeof body === 'object' && 'data' in body) {
+    const response = body as APIResponse<T>;
+    if (response.success !== undefined || response.message !== undefined || response.status_code !== undefined) {
+      return response.data as T;
+    }
+  }
+  return body as T;
 }
 
 /**
@@ -235,8 +248,8 @@ export async function apiGet<T = any>(
   url: string,
   options?: any
 ): Promise<T> {
-  const response = await apiClient.get<APIResponse<T>>(url, options);
-  return response.data.data;
+  const response = await apiClient.get<unknown>(url, options);
+  return unwrapResponse<T>(response.data);
 }
 
 /**
@@ -247,8 +260,8 @@ export async function apiPost<T = any>(
   data?: any,
   options?: any
 ): Promise<T> {
-  const response = await apiClient.post<APIResponse<T>>(url, data, options);
-  return response.data.data;
+  const response = await apiClient.post<unknown>(url, data, options);
+  return unwrapResponse<T>(response.data);
 }
 
 /**
@@ -259,8 +272,8 @@ export async function apiPut<T = any>(
   data?: any,
   options?: any
 ): Promise<T> {
-  const response = await apiClient.put<APIResponse<T>>(url, data, options);
-  return response.data.data;
+  const response = await apiClient.put<unknown>(url, data, options);
+  return unwrapResponse<T>(response.data);
 }
 
 /**
@@ -270,8 +283,8 @@ export async function apiDelete<T = any>(
   url: string,
   options?: any
 ): Promise<T> {
-  const response = await apiClient.delete<APIResponse<T>>(url, options);
-  return response.data.data;
+  const response = await apiClient.delete<unknown>(url, options);
+  return unwrapResponse<T>(response.data);
 }
 
 export default apiClient;

@@ -7,7 +7,7 @@ RUN npm install
 RUN npm install -g vite
 COPY . .
 # Using environment variable placeholder so it can be replaced by nginx or built properly
-ENV VITE_API_BASE_URL=/api
+ENV VITE_API_BASE_URL=/api/v1
 RUN npm run build
 
 # Production stage

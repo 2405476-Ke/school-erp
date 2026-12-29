@@ -9,9 +9,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 from src.core.config import settings
+from src.core.database import engine
 
 # Configure logging
 logging.basicConfig(
@@ -23,82 +24,24 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """
-    Lifespan context manager: runs on startup and shutdown.
-    """
-    # Startup
-    logger.info("Backend initialized in development mode")
-    yield
-    # Shutdown
-    logger.info("Shutdown complete")
-
-
-def create_app() -> FastAPI:
-    """Create and configure FastAPI application."""
-    app = FastAPI(
-        title=settings.PROJECT_NAME,
-        description="School ERP API - Development Mode",
-        version="0.1.0",
-        lifespan=lifespan,
-    )
-
-    # CORS middleware
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["http://localhost:5173", "http://localhost:3000", "http://0.0.0.0:5173"],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
-
-    # Health check endpoint
-    @app.get("/health")
-    async def health():
-        return {"status": "healthy", "environment": settings.ENVIRONMENT}
-
-    # Mock endpoints for frontend development
-    @app.get("/api/health")
-    async def api_health():
-        return {"status": "ok", "message": "Backend API is running"}
-
-    @app.get("/docs")
-    async def swagger_ui():
-        return JSONResponse({"message": "Swagger UI disabled in development mode"})
-
-    return app
-
-
-# Create FastAPI app instance
-app = create_app()
-
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    """
-    Lifespan context manager: runs on startup and shutdown.
-    Creates database tables on startup (if database is available).
-    """
-    # Startup
-    logger.info("Initializing database tables...")
+    """Verify database connectivity at startup and close the pool at shutdown."""
     try:
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
-        logger.info("Database initialization complete")
-    except Exception as e:
-        logger.warning(f"Database connection failed (running in mock mode): {str(e)}")
-        logger.info("Backend will run without database persistence")
-    yield
-    # Shutdown
-    logger.info("Closing database engine...")
-    try:
+        async with engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
+        logger.info("Database connection verified")
+        yield
+    finally:
         await engine.dispose()
-    except Exception:
-        pass
-    logger.info("Shutdown complete")
 
 
 def create_app() -> FastAPI:
     """Create and configure FastAPI application."""
+    if settings.ENVIRONMENT == "production":
+        if not settings.BACKEND_CORS_ORIGINS:
+            raise RuntimeError("BACKEND_CORS_ORIGINS must be configured in production")
+        if not settings.ALLOWED_HOSTS:
+            raise RuntimeError("ALLOWED_HOSTS must be configured in production")
+
     app = FastAPI(
         title=settings.PROJECT_NAME,
         description="Enterprise Resource Planning system for Kenyan Secondary Schools",
@@ -112,7 +55,10 @@ def create_app() -> FastAPI:
     # CORS Middleware
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[str(origin) for origin in settings.BACKEND_CORS_ORIGINS] or ["*"],
+        allow_origins=(
+            [str(origin).rstrip("/") for origin in settings.BACKEND_CORS_ORIGINS]
+            or ["http://localhost:5173", "http://localhost:3000"]
+        ),
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -122,7 +68,7 @@ def create_app() -> FastAPI:
     if settings.ENVIRONMENT == "production":
         app.add_middleware(
             TrustedHostMiddleware,
-            allowed_hosts=["example.com", "*.example.com"],  # Configure for your domain
+            allowed_hosts=settings.ALLOWED_HOSTS,
         )
 
     # Response compression
@@ -145,15 +91,16 @@ def create_app() -> FastAPI:
     # Register routers
     from src.modules.settings.routers import router as settings_router
     from src.modules.dashboard.routers import router as dashboard_router
+    from src.modules.users.routers import router as auth_router
     from src.modules.academics.routers.timetable import router as timetable_router
     from src.modules.academics.routers.syllabus import router as syllabus_router
     from src.modules.academics.routers.exam_scheduling import router as exam_scheduling_router
     app.include_router(settings_router, prefix=settings.API_V1_STR)
     app.include_router(dashboard_router, prefix=settings.API_V1_STR)
+    app.include_router(auth_router, prefix=settings.API_V1_STR)
     app.include_router(timetable_router, prefix=settings.API_V1_STR)
     app.include_router(syllabus_router, prefix=settings.API_V1_STR)
     app.include_router(exam_scheduling_router, prefix=settings.API_V1_STR)
-    # app.include_router(auth_router, prefix=settings.API_V1_STR)
     # app.include_router(ledger_router, prefix=settings.API_V1_STR)
     # app.include_router(fees_router, prefix=settings.API_V1_STR)
     # app.include_router(reporting_router, prefix=settings.API_V1_STR)

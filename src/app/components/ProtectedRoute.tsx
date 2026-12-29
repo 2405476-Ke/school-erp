@@ -17,7 +17,7 @@
  */
 
 import React, { ReactNode } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate } from 'react-router';
 import { useAuth } from '@/context/AuthContext';
 import type { UserRole } from '@/types/api';
 

@@ -11,7 +11,8 @@ from decimal import Decimal
 from typing import List
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, UniqueConstraint
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, UniqueConstraint
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.core.base import AuditableBase, TenantMixin
@@ -186,7 +187,7 @@ class ExamSchedule(AuditableBase, TenantMixin):
     
     # Optional fields for deeper scheduling
     invigilator_id: Mapped[UUID] = mapped_column(ForeignKey("staff.id", ondelete="SET NULL"), nullable=True)
-    room_id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), nullable=True) # Assuming rooms table might not exist yet, using raw UUID
+    room_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     
     # Relationships
     exam: Mapped["Exam"] = relationship("Exam")
@@ -222,7 +223,7 @@ class ExamMarkAuditLog(AuditableBase, TenantMixin):
     old_mark: Mapped[float] = mapped_column(nullable=True)
     new_mark: Mapped[float] = mapped_column(nullable=False)
     
-    changed_by_id: Mapped[UUID] = mapped_column(UUID(as_uuid=True), nullable=False, comment="User ID who made the change")
+    changed_by_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False, comment="User ID who made the change")
     
     # Store explicit timestamp for the audit independently of AuditableBase just to be strict
     timestamp: Mapped[datetime] = mapped_column(default=datetime.utcnow)

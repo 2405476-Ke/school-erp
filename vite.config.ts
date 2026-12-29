@@ -33,4 +33,32 @@ export default defineConfig({
 
   // File types to support raw imports. Never add .css, .tsx, or .ts files to this.
   assetsInclude: ['**/*.svg', '**/*.csv'],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return
+
+          if (id.includes('/recharts/') || id.includes('/d3-')) {
+            return 'charts'
+          }
+          if (id.includes('/@mui/') || id.includes('/emotion/')) {
+            return 'mui'
+          }
+          if (id.includes('/motion/') || id.includes('/framer-motion/')) {
+            return 'motion'
+          }
+          if (id.includes('/@radix-ui/')) {
+            return 'radix'
+          }
+          if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) {
+            return 'react'
+          }
+          if (id.includes('/lucide-react/') || id.includes('/icons-material/')) {
+            return 'icons'
+          }
+        },
+      },
+    },
+  },
 })

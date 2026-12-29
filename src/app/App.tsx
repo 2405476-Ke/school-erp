@@ -20,9 +20,10 @@ import { DormAllocation } from "@/app/components/DormAllocation";
 import { GateAuditLog } from "@/app/components/GateAuditLog";
 import { StockIssuance } from "@/app/components/StockIssuance";
 import { BatchReport } from "@/app/components/BatchReport";
+import { useAuth } from "@/context/AuthContext";
 
 // ─── API & Services ───────────────────────────────────────────────────────────
-import { apiGet, apiPost } from "../services/api";
+import { apiGet, apiPost, tokenManager } from "../services/api";
 const INK = "#16241D";
 const PRIMARY = "#1F6F4A";
 const OCHRE = "#B5751F";
@@ -374,6 +375,31 @@ const NAV: NavSection[] = [
   },
 ];
 
+const SECTION_SCOPES: Record<string, string[]> = {
+  Overview: ["dashboard"],
+  "Student Lifecycle": ["admissions", "students"],
+  Academics: ["academics", "exams"],
+  Finance: ["finance", "fees"],
+  Procurement: ["procurement", "inventory", "stores"],
+  "HR & Payroll": ["hr", "payroll"],
+  "Boarding & Transport": ["boarding", "transport"],
+  "Gate & Security": ["security", "gate"],
+  Compliance: ["compliance", "audit", "nemis", "kra"],
+  External: ["parent", "portal", "communication"],
+};
+
+function hasSectionAccess(user: { role: string; user_type?: string; scopes: string[] } | null, section: string): boolean {
+  if (!user) return false;
+  const identity = `${user.role} ${user.user_type ?? ""}`.toLowerCase();
+  if (identity.includes("admin") || identity.includes("superuser")) return true;
+
+  const prefixes = SECTION_SCOPES[section] ?? [];
+  return user.scopes.some((scope) => {
+    const normalizedScope = scope.toLowerCase();
+    return prefixes.some((prefix) => normalizedScope === prefix || normalizedScope.startsWith(`${prefix}:`));
+  });
+}
+
 const ICON_MAP: Partial<Record<NavPage, React.FC<{ size?: number }>>> = {
   "principal-dashboard": LayoutDashboard,
   "bursar-dashboard": DollarSign,
@@ -422,9 +448,10 @@ function Sidebar({ current, onNavigate, collapsed, onToggle }: {
 }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [showUserMenu, setShowUserMenu] = useState(false);
+  const { user, logout } = useAuth();
 
   // Filter nav items based on search
-  const filteredNav = NAV.map(section => ({
+  const filteredNav = NAV.filter((section) => hasSectionAccess(user, section.section)).map(section => ({
     ...section,
     items: section.items.filter(item =>
       !searchQuery || item.label.toLowerCase().includes(searchQuery.toLowerCase()) || section.section.toLowerCase().includes(searchQuery.toLowerCase())
@@ -524,8 +551,8 @@ function Sidebar({ current, onNavigate, collapsed, onToggle }: {
               <span className="text-[11px] font-bold text-white">PN</span>
             </div>
             <div className="flex-1 min-w-0 text-left">
-              <p className="text-[12px] text-[#E9E6DA] font-['IBM_Plex_Sans'] font-medium truncate">P. Nambale</p>
-              <p className="text-[10px] text-[#7A8078] font-['IBM_Plex_Sans']">Principal</p>
+              <p className="text-[12px] text-[#E9E6DA] font-['IBM_Plex_Sans'] font-medium truncate">{user?.first_name} {user?.last_name}</p>
+              <p className="text-[10px] text-[#7A8078] font-['IBM_Plex_Sans']">{user?.role}</p>
             </div>
             <ChevronDown size={14} className="flex-shrink-0 text-[#7A8078]" />
           </button>
@@ -542,7 +569,14 @@ function Sidebar({ current, onNavigate, collapsed, onToggle }: {
               <button className="w-full text-left px-4 py-2 text-[12px] text-[#E9E6DA] hover:bg-[#0F1F18] transition-colors font-['IBM_Plex_Sans'] border-b border-[#243320]">
                 🔔 Notifications
               </button>
-              <button className="w-full text-left px-4 py-2 text-[12px] text-[#9C3B2E] hover:bg-[#0F1F18] transition-colors font-['IBM_Plex_Sans']">
+              <button
+                onClick={() => {
+                  void logout().catch((error: unknown) => {
+                    console.error("Failed to revoke the server session during logout", error);
+                  });
+                }}
+                className="w-full text-left px-4 py-2 text-[12px] text-[#9C3B2E] hover:bg-[#0F1F18] transition-colors font-['IBM_Plex_Sans']"
+              >
                 🚪 Logout
               </button>
             </div>
@@ -556,6 +590,7 @@ function Sidebar({ current, onNavigate, collapsed, onToggle }: {
 // ─── Top Bar ──────────────────────────────────────────────────────────────────
 function TopBar() {
   const [showNotifications, setShowNotifications] = useState(false);
+  const { user } = useAuth();
 
   return (
     <div className="h-16 flex-shrink-0 flex items-center justify-between gap-4 px-8 bg-gradient-to-r from-[#F3EFE4] to-[#FDFBF7] border-b border-[#DCD6C4] shadow-sm">
@@ -618,7 +653,7 @@ function TopBar() {
 
         {/* User Profile Avatar */}
         <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#1F6F4A] to-[#0d5135] flex items-center justify-center shadow-md cursor-pointer hover:shadow-lg transition-shadow">
-          <span className="text-[11px] font-bold text-white">PN</span>
+          <span className="text-[11px] font-bold text-white">{`${user?.first_name?.[0] ?? ""}${user?.last_name?.[0] ?? ""}`}</span>
         </div>
       </div>
     </div>
@@ -3260,24 +3295,12 @@ function useMusterRollData(selectedDate: string | undefined) {
         setLoading(true);
         setError(null);
         // BACKEND: Replace with real API call
-        const schoolId = "default"; // Mock tokenManager.getSchoolId() for now
+        const schoolId = tokenManager.getSchoolId();
+        if (!schoolId) {
+          throw new Error("School context is missing. Please sign in again.");
+        }
         const result = await apiGet<any>(`/boarding/muster-roll?school_id=${schoolId}&date=${selectedDate}`);
         setData(result);
-        
-        // MOCK: Real-time muster roll data (BR-BRD-003)
-          const result = {
-            recorded_time: new Date().toLocaleTimeString('en-KE', { hour: '2-digit', minute: '2-digit' }),
-            summary: { in_dorm: 142, on_leave: 18, sickbay: 3, unaccounted: 2 },
-            students: [
-              { student_id: "s001", name: "Amina Hassan", admission_no: "ADM-2024-001", dorm_location: "Serengeti House / Wing A / Bed A-04", status: "In Dorm" },
-              { student_id: "s002", name: "Brian Otieno", admission_no: "ADM-2024-045", dorm_location: "Kilimanjaro House / Wing B / Bed B-12", status: "In Dorm" },
-              { student_id: "s003", name: "Cynthia Waweru", admission_no: "ADM-2024-012", dorm_location: "Serengeti House / Wing A / Bed A-09", status: "On Leave" },
-              { student_id: "s004", name: "David Mwangi", admission_no: "ADM-2024-088", dorm_location: "Nile House / Wing C / Bed C-03", status: "Sickbay" },
-              { student_id: "s005", name: "Esther Chebet", admission_no: "ADM-2024-031", dorm_location: "Kilimanjaro House / Wing A / Bed A-21", status: "Unaccounted" },
-              { student_id: "s006", name: "Felix Njoroge", admission_no: "ADM-2024-067", dorm_location: "Serengeti House / Wing B / Bed B-07", status: "Unaccounted" },
-            ]
-          };
-          setData(result);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to load muster roll');
       } finally {
@@ -4429,8 +4452,6 @@ function TransfersClearance() {
           </div>
         ))}
       </div>
-      )}
-
     </div>
   );
 }
@@ -4925,22 +4946,12 @@ function useStoresInventory() {
         setLoading(true);
         setError(null);
         // BACKEND: Replace with real API call
-        const schoolId = "default"; // Mock tokenManager.getSchoolId() for now
+        const schoolId = tokenManager.getSchoolId();
+        if (!schoolId) {
+          throw new Error("School context is missing. Please sign in again.");
+        }
         const result = await apiGet<any[]>(`/stores/inventory?school_id=${schoolId}`);
         setData(result);
-        
-        // MOCK: Item master catalogue with reorder status (BR-INV-001, BR-INV-002)
-          const result = [
-            { item_name: "Maize (White)", category: "Food Stores", unit_of_measure: "KG", quantity_in_stock: 320, reorder_level: 500, unit_cost: 55, code: "FOOD-001" },
-            { item_name: "Rice (Long Grain)", category: "Food Stores", unit_of_measure: "KG", quantity_in_stock: 120, reorder_level: 200, unit_cost: 110, code: "FOOD-002" },
-            { item_name: "Cooking Oil", category: "Food Stores", unit_of_measure: "LITRES", quantity_in_stock: 45, reorder_level: 80, unit_cost: 210, code: "FOOD-003" },
-            { item_name: "Sugar", category: "Food Stores", unit_of_measure: "KG", quantity_in_stock: 85, reorder_level: 60, unit_cost: 130, code: "FOOD-004" },
-            { item_name: "A4 Paper (Reams)", category: "Stationery", unit_of_measure: "REAMS", quantity_in_stock: 14, reorder_level: 10, unit_cost: 550, code: "STAT-001" },
-            { item_name: "Hydrochloric Acid 500ml", category: "Lab Chemicals", unit_of_measure: "BOTTLES", quantity_in_stock: 3, reorder_level: 8, unit_cost: 2200, code: "CHEM-001" },
-            { item_name: "Biology Textbooks F4", category: "Textbooks", unit_of_measure: "PIECES", quantity_in_stock: 87, reorder_level: 50, unit_cost: 850, code: "TEXT-001" },
-            { item_name: "Exercise Books (Ruled)", category: "Stationery", unit_of_measure: "DOZENS", quantity_in_stock: 28, reorder_level: 20, unit_cost: 480, code: "STAT-002" },
-          ];
-          setData(result);
         
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to load inventory');
@@ -8833,12 +8844,10 @@ function renderPage(page: NavPage, onNavigate: (p: NavPage) => void): React.Reac
     case "kitchen-req": return <KitchenRequisitionPage />;
     case "stocktake": return <StocktakeReconciliation />;
     case "stores": return <StockIssuance />;
-    case "stocktake": return <StocktakeReconciliation />;
     case "staff-directory": return <StaffDirectory />;
     case "leave-request": return <LeaveRequest />;
     case "payroll-run": return <PayrollRun />;
     case "payslip": return <DigitalPayslip />;
-    case "dorm-allocation": return <DormAllocation />;
     case "muster-roll": return <MusterRoll />;
     case "bus-routes": return <BusRouteAssignment />;
     case "gate-console": return <GateConsole />;
@@ -8865,8 +8874,21 @@ function renderPage(page: NavPage, onNavigate: (p: NavPage) => void): React.Reac
 export default function App() {
   const [currentPage, setCurrentPage] = useState<NavPage>("principal-dashboard");
   const [collapsed, setCollapsed] = useState(false);
+  const { user } = useAuth();
+  const currentSection = NAV.find((section) => section.items.some((item) => item.page === currentPage))?.section;
   const isGate = currentPage === "gate-console";
   const isParent = currentPage === "parent-portal";
+
+  if (currentSection && !hasSectionAccess(user, currentSection)) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F3EFE4] p-6">
+        <div className="max-w-md rounded-xl border border-[#DCD6C4] bg-white p-8 text-center shadow-sm">
+          <h1 className="mb-2 font-['Playfair_Display'] text-2xl font-bold text-[#16241D]">Access restricted</h1>
+          <p className="text-sm text-[#7A8078]">Your account does not have permission to access this school module.</p>
+        </div>
+      </div>
+    );
+  }
 
   if (isParent) {
     return (
@@ -10506,7 +10528,7 @@ function HostelSetup() {
 }
 
 // ─── Bed Allocation (BR-BRD-002) ───────────────────────────────
-function DormAllocation() {
+function LegacyDormAllocation() {
   const [studentId, setStudentId] = useState("");
   const [selectedBed, setSelectedBed] = useState("");
   const [success, setSuccess] = useState(false);
@@ -10787,7 +10809,7 @@ function KitchenRequisitionPage() {
 }
 
 // ─── Stocktake Reconciliation (BR-INV-005) ─────────────────────
-function StocktakeReconciliation() {
+function LegacyStocktakeReconciliation() {
   const [counts, setCounts] = useState<Record<string, string>>({});
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [posted, setPosted] = useState(false);

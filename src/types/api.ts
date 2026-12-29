@@ -11,15 +11,17 @@
  */
 export interface User {
   id: string;
-  email: string;
+  email: string | null;
   first_name: string;
   last_name: string;
-  phone?: string;
-  role: UserRole;
+  phone_number?: string | null;
+  role: string;
+  user_type?: string;
   school_id: string;
   school_name?: string;
   created_at: string;
   is_active: boolean;
+  scopes: string[];
 }
 
 /**
@@ -51,7 +53,7 @@ export interface LoginRequest {
 export interface LoginResponse {
   access_token: string;
   token_type: string;
-  user: User;
+  expires_in?: number | null;
 }
 
 /**
@@ -108,9 +110,10 @@ export interface HTTPError {
  * }
  */
 export interface APIResponse<T = any> {
-  data: T;
+  success: boolean;
+  data: T | null;
   message: string;
-  status_code: number;
+  meta?: Record<string, unknown> | null;
 }
 
 // ─── Common Data Types ────────────────────────────────────────────────────

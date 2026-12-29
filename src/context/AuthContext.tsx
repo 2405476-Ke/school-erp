@@ -9,7 +9,7 @@
  */
 
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { apiPost } from '@/services/api';
+import { apiGet, apiPost } from '@/services/api';
 import { tokenManager } from '@/services/api';
 import type { User, LoginRequest, LoginResponse } from '@/types/api';
 
@@ -40,7 +40,39 @@ export interface AuthContextType {
   /**
    * Logout and clear auth data
    */
-  logout: () => void;
+  logout: () => Promise<void>;
+}
+
+interface BackendUser {
+  id: string;
+  school_id: string;
+  username: string;
+  email: string | null;
+  phone_number: string | null;
+  user_type: string;
+  is_active: boolean;
+  roles: { name: string }[];
+  scopes: string[];
+  created_at: string;
+}
+
+function mapBackendUser(user: BackendUser): User {
+  const [first_name = user.username, ...last_nameParts] = user.username.trim().split(/\s+/);
+  const role = user.roles.map((item) => item.name).filter(Boolean).join(', ') || user.user_type;
+
+  return {
+    id: user.id,
+    email: user.email,
+    first_name,
+    last_name: last_nameParts.join(' '),
+    phone_number: user.phone_number,
+    role,
+    user_type: user.user_type,
+    school_id: user.school_id,
+    created_at: user.created_at,
+    is_active: user.is_active,
+    scopes: user.scopes,
+  };
 }
 
 // ─── Context Creation ───────────────────────────────────────────────────────
@@ -69,35 +101,47 @@ export function AuthProvider({ children }: AuthProviderProps) {
   // ─── Initialize auth on app load ───────────────────────────────────────
 
   useEffect(() => {
-    const initializeAuth = () => {
-      try {
-        const token = tokenManager.getToken();
-        const storedUser = localStorage.getItem('user');
+    let active = true;
 
-        if (token && storedUser) {
-          const parsedUser = JSON.parse(storedUser);
-          setUser(parsedUser);
-          setIsAuthenticated(true);
-        }
-      } catch (error) {
-        console.error('Failed to initialize auth:', error);
-      } finally {
+    const handleUnauthorized = () => {
+      tokenManager.clear();
+      localStorage.removeItem('user');
+      setUser(null);
+      setIsAuthenticated(false);
+    };
+
+    const initializeAuth = async () => {
+      const token = tokenManager.getToken();
+      if (!token) {
         setIsLoading(false);
+        return;
+      }
+
+      try {
+        const backendUser = await apiGet<BackendUser>('/auth/me');
+        if (!active) return;
+        const currentUser = mapBackendUser(backendUser);
+        localStorage.setItem('user', JSON.stringify(currentUser));
+        setUser(currentUser);
+        setIsAuthenticated(true);
+      } catch (error) {
+        console.error('Unable to verify the saved session with the API', error);
+        if (active) {
+          setUser(null);
+          setIsAuthenticated(false);
+        }
+      } finally {
+        if (active) setIsLoading(false);
       }
     };
 
-    initializeAuth();
+    void initializeAuth();
 
-    // ─── Listen for 401 unauthorized events ────────────────────────────────
-
-    const handleUnauthorized = () => {
-      handleLogout();
-    };
-
-    window.addEventListener('auth:unauthorized', handleUnauthorized);
+    window.addEventListener('auth:logout', handleUnauthorized);
 
     return () => {
-      window.removeEventListener('auth:unauthorized', handleUnauthorized);
+      active = false;
+      window.removeEventListener('auth:logout', handleUnauthorized);
     };
   }, []);
 
@@ -109,17 +153,17 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
       const payload: LoginRequest = { email, password };
       const response = await apiPost<LoginResponse>('/auth/login', payload);
-
-      const { access_token, user: userData } = response;
-
-      // Store token and user in localStorage
+      const { access_token } = response;
       tokenManager.setToken(access_token);
-      localStorage.setItem('school_id', userData.school_id);
+      const backendUser = await apiGet<BackendUser>('/auth/me');
+      const userData = mapBackendUser(backendUser);
+      tokenManager.setSchoolId(userData.school_id);
       localStorage.setItem('user', JSON.stringify(userData));
-
       setUser(userData);
       setIsAuthenticated(true);
     } catch (error) {
+      tokenManager.clear();
+      localStorage.removeItem('user');
       setIsAuthenticated(false);
       setUser(null);
       throw error;
@@ -132,14 +176,15 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   const handleLogout = () => {
     tokenManager.clear();
+    localStorage.removeItem('user');
     setIsAuthenticated(false);
     setUser(null);
   };
 
-  const logout = () => {
+  const logout = async () => {
+    const request = apiPost('/auth/logout');
     handleLogout();
-    // Redirect to login page
-    window.location.href = '/login';
+    await request;
   };
 
   const value: AuthContextType = {
